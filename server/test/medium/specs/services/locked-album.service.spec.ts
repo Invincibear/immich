@@ -332,6 +332,20 @@ describe('locked albums', () => {
       ]);
     });
 
+    it('should keep results in request order with duplicates and rejected assets', async () => {
+      const { sut, ctx } = setupAlbumService();
+      const { unlocked, owner, lockedAlbum, normalAsset } = await createFixture(ctx);
+      const { asset: lockedAsset2 } = await ctx.newAsset({ ownerId: owner.id, visibility: AssetVisibility.Locked });
+
+      await expect(
+        sut.addAssets(unlocked, lockedAlbum.id, { ids: [lockedAsset2.id, normalAsset.id, lockedAsset2.id] }),
+      ).resolves.toEqual([
+        { id: lockedAsset2.id, success: true },
+        expect.objectContaining({ id: normalAsset.id, success: false, error: BulkIdErrorReason.VALIDATION }),
+        { id: lockedAsset2.id, success: false, error: BulkIdErrorReason.DUPLICATE },
+      ]);
+    });
+
     it('should route assets to matching albums when adding to several albums at once', async () => {
       const { sut, ctx } = setupAlbumService();
       const { unlocked, owner, lockedAlbum, normalAlbum } = await createFixture(ctx);

@@ -503,6 +503,7 @@ describe('/albums', () => {
         isActivityEnabled: true,
         order: AssetOrder.Desc,
         isPinned: false,
+        isLocked: false,
       });
     });
 

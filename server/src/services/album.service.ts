@@ -226,17 +226,18 @@ export class AlbumService extends BaseService {
         permission: getAssetPermission(album),
       },
     );
-    const addedById = new Map(added.map((result) => [result.id, result]));
-    const results: BulkIdResponseDto[] = dto.ids.map(
-      (assetId) =>
-        addedById.get(assetId) ?? {
-          id: assetId,
-          success: false,
-          error: BulkIdErrorReason.VALIDATION,
-          errorMessage: album.isLocked
-            ? 'Only locked assets can be added to a locked album'
-            : 'Locked assets can only be added to locked albums',
-        },
+    const addedInOrder = added.values();
+    const results: BulkIdResponseDto[] = dto.ids.map((assetId) =>
+      matchingAssetIds.has(assetId)
+        ? addedInOrder.next().value!
+        : {
+            id: assetId,
+            success: false,
+            error: BulkIdErrorReason.VALIDATION,
+            errorMessage: album.isLocked
+              ? 'Only locked assets can be added to a locked album'
+              : 'Locked assets can only be added to locked albums',
+          },
     );
 
     const { id: firstNewAssetId } = results.find(({ success }) => success) || {};
