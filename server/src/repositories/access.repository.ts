@@ -63,6 +63,7 @@ class ActivityAccess {
       .innerJoin('user', (join) => join.onRef('user.id', '=', 'albumUsers.userId').on('user.deletedAt', 'is', null))
       .where('album.id', 'in', [...albumIds])
       .where('album.isActivityEnabled', '=', true)
+      .where('album.isLocked', '=', false)
       .where((eb) => eb('user.id', '=', userId))
       .where('album.deletedAt', 'is', null)
       .execute()
@@ -75,7 +76,7 @@ class AlbumAccess {
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
   @ChunkedSet({ paramIndex: 1 })
-  async checkOwnerAccess(userId: string, albumIds: Set<string>) {
+  async checkOwnerAccess(userId: string, albumIds: Set<string>, hasElevatedPermission: boolean | undefined) {
     if (albumIds.size === 0) {
       return new Set<string>();
     }
@@ -84,6 +85,7 @@ class AlbumAccess {
       .selectFrom('album')
       .select('album.id')
       .where('album.id', 'in', [...albumIds])
+      .$if(!hasElevatedPermission, (qb) => qb.where('album.isLocked', '=', false))
       .innerJoin('album_user', (join) =>
         join
           .onRef('album.id', '=', 'album_user.albumId')
@@ -112,6 +114,7 @@ class AlbumAccess {
       .innerJoin('user', (join) => join.onRef('user.id', '=', 'album_user.userId').on('user.deletedAt', 'is', null))
       .where('album.id', 'in', [...albumIds])
       .where('album.deletedAt', 'is', null)
+      .where('album.isLocked', '=', false)
       .where('user.id', '=', userId)
       .where('album_user.role', 'in', [...accessRole])
       .execute()
@@ -127,6 +130,12 @@ class AlbumAccess {
 
     return this.db
       .selectFrom('shared_link')
+      .innerJoin('album', (join) =>
+        join
+          .onRef('album.id', '=', 'shared_link.albumId')
+          .on('album.deletedAt', 'is', null)
+          .on('album.isLocked', '=', false),
+      )
       .select('shared_link.albumId')
       .where('shared_link.id', '=', sharedLinkId)
       .where('shared_link.albumId', 'in', [...albumIds])
@@ -155,7 +164,10 @@ class AssetAccess {
       .selectFrom('album')
       .innerJoin('album_asset as albumAssets', 'album.id', 'albumAssets.albumId')
       .innerJoin('asset', (join) =>
-        join.onRef('asset.id', '=', 'albumAssets.assetId').on('asset.deletedAt', 'is', null),
+        join
+          .onRef('asset.id', '=', 'albumAssets.assetId')
+          .on('asset.deletedAt', 'is', null)
+          .on('asset.visibility', '!=', sql.lit(AssetVisibility.Locked)),
       )
       .leftJoin('album_user as albumUsers', 'albumUsers.albumId', 'album.id')
       .leftJoin('user', (join) => join.onRef('user.id', '=', 'albumUsers.userId').on('user.deletedAt', 'is', null))
@@ -169,6 +181,7 @@ class AssetAccess {
       )
       .where('user.id', '=', userId)
       .where('album.deletedAt', 'is', null)
+      .where('album.isLocked', '=', false)
       .execute()
       .then((assets) => {
         const allowedIds = new Set<string>();
@@ -256,7 +269,10 @@ class AssetAccess {
               eb
                 .selectFrom('link')
                 .innerJoin('album', (join) =>
-                  join.onRef('album.id', '=', 'link.albumId').on('album.deletedAt', 'is', null),
+                  join
+                    .onRef('album.id', '=', 'link.albumId')
+                    .on('album.deletedAt', 'is', null)
+                    .on('album.isLocked', '=', false),
                 )
                 .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
                 .select(sql.lit(1).as('match'))
@@ -268,6 +284,7 @@ class AssetAccess {
       )
       .select(['asset.id', 'asset.livePhotoVideoId'])
       .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', '!=', sql.lit(AssetVisibility.Locked))
       .where((eb) =>
         eb.or([
           eb('asset.id', '=', eb.fn.any('target.ids')),

@@ -32,6 +32,7 @@ export class AlbumFactory {
       description: 'Album description',
       isActivityEnabled: false,
       isPinned: false,
+      isLocked: false,
       order: AssetOrder.Desc,
       updatedAt: newDate(),
       updateId: newUuidV7(),

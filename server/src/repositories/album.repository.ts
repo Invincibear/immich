@@ -5,10 +5,10 @@ import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { Chunked, ChunkedArray, ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { AlbumUserCreateDto, MapAlbumDto } from 'src/dtos/album.dto.js';
-import { AlbumUserRole } from 'src/enum.js';
+import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
-import { asUuid, dummy, withDefaultVisibility } from 'src/utils/database.js';
+import { asUuid, dummy } from 'src/utils/database.js';
 
 export interface AlbumAssetCount {
   albumId: string;
@@ -37,6 +37,8 @@ const withSharedLink = (eb: ExpressionBuilder<DB, 'album'>) =>
   jsonArrayFrom(
     eb.selectFrom('shared_link').selectAll('shared_link').whereRef('shared_link.albumId', '=', 'album.id'),
   ).as('sharedLinks');
+
+const assetMatchesAlbumLock = sql<boolean>`("asset"."visibility" = ${sql.lit(AssetVisibility.Locked)}) = "album"."isLocked"`;
 
 const isAlbumOwned = (ownerId: string) => (eb: ExpressionBuilder<DB, 'album'>) =>
   eb.exists(
@@ -78,7 +80,7 @@ export class AlbumRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
-  getByAssetId(ownerId: string, assetId: string) {
+  getByAssetId(ownerId: string, assetId: string, { isLocked = false }: { isLocked?: boolean } = {}) {
     return this.db
       .selectFrom('album')
       .selectAll('album')
@@ -93,6 +95,7 @@ export class AlbumRepository {
       )
       .where('album_asset.assetId', '=', assetId)
       .where('album.deletedAt', 'is', null)
+      .where('album.isLocked', '=', isLocked)
       .select(withAlbumUsers(ownerId))
       .orderBy('album.createdAt', 'desc')
       .execute();
@@ -119,6 +122,7 @@ export class AlbumRepository {
       )
       .where('album_asset.assetId', 'in', assetIds)
       .where('album.deletedAt', 'is', null)
+      .where('album.isLocked', '=', false)
       .select('album_asset.assetId')
       .execute();
 
@@ -144,8 +148,17 @@ export class AlbumRepository {
     return (
       this.db
         .selectFrom('asset')
-        .$call(withDefaultVisibility)
         .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+        .innerJoin('album', 'album.id', 'album_asset.albumId')
+        .where((eb) =>
+          eb.or([
+            eb.and([
+              eb('album.isLocked', '=', false),
+              eb('asset.visibility', 'in', [sql.lit(AssetVisibility.Archive), sql.lit(AssetVisibility.Timeline)]),
+            ]),
+            eb.and([eb('album.isLocked', '=', true), eb('asset.visibility', '=', sql.lit(AssetVisibility.Locked))]),
+          ]),
+        )
         .select('album_asset.albumId as albumId')
         .select((eb) => eb.fn.min(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`).as('startDate'))
         .select((eb) => eb.fn.max(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`).as('endDate'))
@@ -159,13 +172,17 @@ export class AlbumRepository {
     );
   }
 
-  private buildAlbumBaseQuery(ownerId: string, { isOwned, isShared }: { isOwned?: boolean; isShared?: boolean }) {
+  private buildAlbumBaseQuery(
+    ownerId: string,
+    { isOwned, isShared, isLocked = false }: { isOwned?: boolean; isShared?: boolean; isLocked?: boolean },
+  ) {
     return this.db
       .selectFrom('album')
       .innerJoin('album_user', (join) =>
         join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', ownerId),
       )
       .where('album.deletedAt', 'is', null)
+      .where('album.isLocked', '=', isLocked)
       .$if(isOwned === true, (qb) => qb.where('album_user.role', '=', sql.lit(AlbumUserRole.Owner)))
       .$if(isOwned === false, (qb) => qb.where('album_user.role', '!=', sql.lit(AlbumUserRole.Owner)))
       .$if(isShared !== undefined, (qb) =>
@@ -187,7 +204,7 @@ export class AlbumRepository {
   @GenerateSql({ params: [DummyValue.UUID, { isOwned: true, isShared: true }] })
   getAll(
     ownerId: string,
-    options: { id?: string; isOwned?: boolean; isShared?: boolean; name?: string } = {},
+    options: { id?: string; isOwned?: boolean; isShared?: boolean; isLocked?: boolean; name?: string } = {},
   ): Promise<MapAlbumDto[]> {
     return this.buildAlbumBaseQuery(ownerId, options)
       .selectAll('album')
@@ -224,6 +241,40 @@ export class AlbumRepository {
   @Chunked()
   async removeAssetsFromAll(assetIds: string[]): Promise<void> {
     await this.db.deleteFrom('album_asset').where('album_asset.assetId', 'in', assetIds).execute();
+  }
+
+  @GenerateSql({ params: [[DummyValue.UUID], true] })
+  @Chunked()
+  async removeAssetsFromAllByLock(assetIds: string[], isLocked: boolean): Promise<void> {
+    await this.db
+      .deleteFrom('album_asset')
+      .where('album_asset.assetId', 'in', assetIds)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('album')
+            .whereRef('album.id', '=', 'album_asset.albumId')
+            .where('album.isLocked', '=', isLocked),
+        ),
+      )
+      .execute();
+  }
+
+  @GenerateSql({ params: [true, [DummyValue.UUID]] })
+  @ChunkedSet({ paramIndex: 1 })
+  async getAssetIdsMatchingLock(isLocked: boolean, assetIds: string[]): Promise<Set<string>> {
+    if (assetIds.length === 0) {
+      return new Set();
+    }
+
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where('asset.id', 'in', assetIds)
+      .$if(isLocked, (qb) => qb.where('asset.visibility', '=', sql.lit(AssetVisibility.Locked)))
+      .$if(!isLocked, (qb) => qb.where('asset.visibility', '!=', sql.lit(AssetVisibility.Locked)))
+      .execute();
+    return new Set(rows.map(({ id }) => id));
   }
 
   @Chunked({ paramIndex: 1 })
@@ -270,8 +321,14 @@ export class AlbumRepository {
 
     await this.db
       .insertInto('album_asset')
+      .columns(['albumId', 'assetId'])
       .expression((eb) =>
-        eb.selectFrom(dummy).select([asUuid(albumId).as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
+        eb
+          .selectFrom('album')
+          .innerJoin('asset', (join) => join.on('asset.id', '=', sql<string>`any(${assetIds}::uuid[])`))
+          .select(['album.id as albumId', 'asset.id as assetId'])
+          .where('album.id', '=', asUuid(albumId))
+          .where(assetMatchesAlbumLock),
       )
       .onConflict((oc) => oc.doNothing())
       .execute();
@@ -316,10 +373,13 @@ export class AlbumRepository {
       .with('album_asset', (db) =>
         db
           .insertInto('album_asset')
+          .columns(['albumId', 'assetId'])
           .expression((eb) =>
             eb
               .selectFrom('album')
-              .select(({ ref }) => [ref('album.id').as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
+              .innerJoin('asset', (join) => join.on('asset.id', '=', sql<string>`any(${assetIds}::uuid[])`))
+              .select(['album.id as albumId', 'asset.id as assetId'])
+              .where(assetMatchesAlbumLock),
           )
           .onConflict((oc) => oc.doNothing())
           .returning(['album_asset.albumId', 'album_asset.assetId']),
@@ -354,7 +414,22 @@ export class AlbumRepository {
     }
     await this.db
       .insertInto('album_asset')
-      .values(values)
+      .columns(['albumId', 'assetId'])
+      .expression((eb) =>
+        eb
+          .selectFrom(
+            this.db
+              .selectNoFrom([
+                sql<string>`unnest(${values.map(({ albumId }) => albumId)}::uuid[])`.as('albumId'),
+                sql<string>`unnest(${values.map(({ assetId }) => assetId)}::uuid[])`.as('assetId'),
+              ])
+              .as('pair'),
+          )
+          .innerJoin('album', 'album.id', 'pair.albumId')
+          .innerJoin('asset', 'asset.id', 'pair.assetId')
+          .select(['pair.albumId', 'pair.assetId'])
+          .where(assetMatchesAlbumLock),
+      )
       // Allow idempotent album sync without failing on existing album memberships.
       .onConflict((oc) => oc.columns(['albumId', 'assetId']).doNothing())
       .execute();
@@ -436,8 +511,11 @@ export class AlbumRepository {
       .expression((eb) =>
         eb
           .selectFrom('album_asset')
+          .innerJoin('album', 'album.id', 'album_asset.albumId')
+          .innerJoin('asset', (join) => join.on('asset.id', '=', asUuid(targetAssetId)))
           .select((eb) => ['album_asset.albumId', eb.val(targetAssetId).as('assetId')])
-          .where('album_asset.assetId', '=', sourceAssetId),
+          .where('album_asset.assetId', '=', sourceAssetId)
+          .where(assetMatchesAlbumLock),
       )
       .onConflict((oc) => oc.doNothing())
       .execute();

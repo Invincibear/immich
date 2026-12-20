@@ -48,6 +48,9 @@ export class AlbumTable {
   @Column({ type: 'boolean', default: false })
   isPinned!: Generated<boolean>;
 
+  @Column({ type: 'boolean', default: false })
+  isLocked!: Generated<boolean>;
+
   @Column({ default: AssetOrder.Desc })
   order!: Generated<AssetOrder>;
 

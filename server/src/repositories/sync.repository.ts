@@ -163,11 +163,12 @@ class AlbumSync extends BaseSync {
     return trx
       .unwrap()
       .selectFrom('album_user')
-      .select(['albumId as id', 'createId'])
-      .where('userId', '=', userId)
-      .$if(!!afterCreateId, (qb) => qb.where('createId', '>=', afterCreateId!))
-      .where('createId', '<', nowId)
-      .orderBy('createId', 'asc')
+      .innerJoin('album', (join) => join.onRef('album.id', '=', 'album_user.albumId').on('album.isLocked', '=', false))
+      .select(['album_user.albumId as id', 'album_user.createId'])
+      .where('album_user.userId', '=', userId)
+      .$if(!!afterCreateId, (qb) => qb.where('album_user.createId', '>=', afterCreateId!))
+      .where('album_user.createId', '<', nowId)
+      .orderBy('album_user.createId', 'asc')
       .execute();
   }
 
@@ -189,6 +190,7 @@ class AlbumSync extends BaseSync {
       .innerJoin('album_user as album_users', (join) =>
         join.onRef('album_users.albumId', '=', 'album.id').on('album_users.userId', '=', options.userId),
       )
+      .where('album.isLocked', '=', false)
       .select([
         'album.id',
         'album.albumName as name',
@@ -242,6 +244,7 @@ class AlbumAssetSync extends BaseSync {
       )
       .select('asset.updateId')
       .where('album_asset.updateId', '<=', albumToAssetAck.updateId) // Ensure we only send updates for assets that the client already knows about
+      .innerJoin('album', (join) => join.onRef('album.id', '=', 'album_asset.albumId').on('album.isLocked', '=', false))
       .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
       .where('album_user.userId', '=', userId)
       .stream();
@@ -263,6 +266,7 @@ class AlbumAssetSync extends BaseSync {
           .end()
           .as('isFavorite'),
       )
+      .innerJoin('album', (join) => join.onRef('album.id', '=', 'album_asset.albumId').on('album.isLocked', '=', false))
       .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
       .where('album_user.userId', '=', userId)
       .stream();
@@ -288,6 +292,7 @@ class AlbumAssetExifSync extends BaseSync {
       .select(columns.syncAssetExif)
       .select('asset_exif.updateId')
       .where('album_asset.updateId', '<=', albumToAssetAck.updateId) // Ensure we only send exif updates for assets that the client already knows about
+      .innerJoin('album', (join) => join.onRef('album.id', '=', 'album_asset.albumId').on('album.isLocked', '=', false))
       .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
       .where('album_user.userId', '=', userId)
       .stream();
@@ -300,7 +305,7 @@ class AlbumAssetExifSync extends BaseSync {
       .select('album_asset.updateId')
       .innerJoin('asset_exif', 'asset_exif.assetId', 'album_asset.assetId')
       .select(columns.syncAssetExif)
-      .innerJoin('album', 'album.id', 'album_asset.albumId')
+      .innerJoin('album', (join) => join.onRef('album.id', '=', 'album_asset.albumId').on('album.isLocked', '=', false))
       .leftJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
       .where('album_user.userId', '=', userId)
       .stream();
@@ -325,7 +330,13 @@ class AlbumToAssetSync extends BaseSync {
         eb(
           'albumId',
           'in',
-          eb.selectFrom('album_user').select(['album_user.albumId as id']).where('album_user.userId', '=', userId),
+          eb
+            .selectFrom('album_user')
+            .innerJoin('album', (join) =>
+              join.onRef('album.id', '=', 'album_user.albumId').on('album.isLocked', '=', false),
+            )
+            .select(['album_user.albumId as id'])
+            .where('album_user.userId', '=', userId),
         ),
       )
       .stream();
@@ -340,6 +351,7 @@ class AlbumToAssetSync extends BaseSync {
     const userId = options.userId;
     return this.upsertQuery('album_asset', options)
       .select(['album_asset.assetId as assetId', 'album_asset.albumId as albumId', 'album_asset.updateId'])
+      .innerJoin('album', (join) => join.onRef('album.id', '=', 'album_asset.albumId').on('album.isLocked', '=', false))
       .innerJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
       .where('album_user.userId', '=', userId)
       .stream();
@@ -365,7 +377,13 @@ class AlbumUserSync extends BaseSync {
         eb(
           'albumId',
           'in',
-          eb.selectFrom('album_user').select(['album_user.albumId as id']).where('album_user.userId', '=', userId),
+          eb
+            .selectFrom('album_user')
+            .innerJoin('album', (join) =>
+              join.onRef('album.id', '=', 'album_user.albumId').on('album.isLocked', '=', false),
+            )
+            .select(['album_user.albumId as id'])
+            .where('album_user.userId', '=', userId),
         ),
       )
       .stream();
@@ -387,6 +405,9 @@ class AlbumUserSync extends BaseSync {
           'in',
           eb
             .selectFrom('album_user as albumUsers')
+            .innerJoin('album', (join) =>
+              join.onRef('album.id', '=', 'albumUsers.albumId').on('album.isLocked', '=', false),
+            )
             .select(['albumUsers.albumId as id'])
             .where('albumUsers.userId', '=', userId),
         ),

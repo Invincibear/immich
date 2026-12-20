@@ -21,10 +21,14 @@ import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';
+import { requireElevatedPermission } from 'src/utils/access.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
 const getUserIds = (album: { albumUsers: { user: { id: string } }[] }) => album.albumUsers.map(({ user }) => user.id);
+
+const getAssetPermission = (album: { isLocked: boolean }) =>
+  album.isLocked ? Permission.AssetUpdate : Permission.AssetShare;
 
 const mapAlbumMetadata = (metadata?: AlbumAssetCount) => ({
   startDate: asDateTimeString(metadata?.startDate ?? undefined),
@@ -50,12 +54,17 @@ export class AlbumService extends BaseService {
     };
   }
 
-  async getAll({ user: { id: ownerId } }: AuthDto, { assetId, ...rest }: GetAlbumsDto): Promise<AlbumResponseDto[]> {
+  async getAll(auth: AuthDto, { assetId, isLocked, ...rest }: GetAlbumsDto): Promise<AlbumResponseDto[]> {
+    if (isLocked) {
+      requireElevatedPermission(auth);
+    }
+
+    const ownerId = auth.user.id;
     await this.albumRepository.updateThumbnails();
 
     const albums = assetId
-      ? await this.albumRepository.getByAssetId(ownerId, assetId)
-      : await this.albumRepository.getAll(ownerId, rest);
+      ? await this.albumRepository.getByAssetId(ownerId, assetId, { isLocked: !!isLocked })
+      : await this.albumRepository.getAll(ownerId, { ...rest, isLocked: !!isLocked });
 
     if (albums.length === 0) {
       return [];
@@ -103,7 +112,15 @@ export class AlbumService extends BaseService {
   }
 
   async create(auth: AuthDto, dto: CreateAlbumDto): Promise<AlbumResponseDto> {
+    const isLocked = !!dto.isLocked;
     const albumUsers = (dto.albumUsers || []).filter(({ userId }) => userId !== auth.user.id);
+
+    if (isLocked) {
+      requireElevatedPermission(auth);
+      if (albumUsers.length > 0) {
+        throw new BadRequestException('Locked albums cannot be shared');
+      }
+    }
 
     for (const { userId } of albumUsers) {
       const exists = await this.userRepository.get(userId, {});
@@ -115,10 +132,11 @@ export class AlbumService extends BaseService {
 
     const allowedAssetIdsSet = await this.checkAccess({
       auth,
-      permission: Permission.AssetShare,
+      permission: getAssetPermission({ isLocked }),
       ids: dto.assetIds || [],
     });
-    const assetIds = [...allowedAssetIdsSet].map((id) => id);
+    const matchingAssetIds = await this.albumRepository.getAssetIdsMatchingLock(isLocked, [...allowedAssetIdsSet]);
+    const assetIds = [...allowedAssetIdsSet].filter((id) => matchingAssetIds.has(id));
 
     const userMetadata = await this.userRepository.getMetadata(auth.user.id);
 
@@ -128,6 +146,8 @@ export class AlbumService extends BaseService {
         description: dto.description,
         albumThumbnailAssetId: assetIds[0] || null,
         order: getPreferences(userMetadata).albums.defaultAssetOrder,
+        isLocked,
+        ...(isLocked && { isActivityEnabled: false }),
       },
       assetIds,
       [{ userId: auth.user.id, role: AlbumUserRole.Owner }, ...albumUsers],
@@ -196,10 +216,23 @@ export class AlbumService extends BaseService {
     const album = await this.findOrFail(id, auth.user.id);
     await this.requireAccess({ auth, permission: Permission.AlbumAssetCreate, ids: [id] });
 
-    const results = await addAssets(
+    const matchingAssetIds = await this.albumRepository.getAssetIdsMatchingLock(album.isLocked, dto.ids);
+    const added = await addAssets(
       auth,
       { access: this.accessRepository, bulk: this.albumRepository },
-      { parentId: id, assetIds: dto.ids, permission: Permission.AssetShare },
+      { parentId: id, assetIds: dto.ids.filter((id) => matchingAssetIds.has(id)), permission: getAssetPermission(album) },
+    );
+    const addedById = new Map(added.map((result) => [result.id, result]));
+    const results: BulkIdResponseDto[] = dto.ids.map(
+      (assetId) =>
+        addedById.get(assetId) ?? {
+          id: assetId,
+          success: false,
+          error: BulkIdErrorReason.VALIDATION,
+          errorMessage: album.isLocked
+            ? 'Only locked assets can be added to a locked album'
+            : 'Locked assets can only be added to locked albums',
+        },
     );
 
     const { id: firstNewAssetId } = results.find(({ success }) => success) || {};
@@ -239,8 +272,13 @@ export class AlbumService extends BaseService {
       return results;
     }
 
-    const allowedAssetIds = await this.checkAccess({ auth, permission: Permission.AssetShare, ids: dto.assetIds });
-    if (allowedAssetIds.size === 0) {
+    const [sharableAssetIds, lockedAssetIds] = await Promise.all([
+      this.checkAccess({ auth, permission: Permission.AssetShare, ids: dto.assetIds }),
+      this.checkAccess({ auth, permission: Permission.AssetUpdate, ids: dto.assetIds }).then((ids) =>
+        this.albumRepository.getAssetIdsMatchingLock(true, [...ids]),
+      ),
+    ]);
+    if (sharableAssetIds.size === 0 && lockedAssetIds.size === 0) {
       results.error = BulkIdErrorReason.NO_PERMISSION;
       return results;
     }
@@ -248,12 +286,16 @@ export class AlbumService extends BaseService {
     const albumAssetValues: { albumId: string; assetId: string }[] = [];
     const events: { id: string; userIds: string[]; recipientIds: string[] }[] = [];
     for (const albumId of allowedAlbumIds) {
+      const album = await this.findOrFail(albumId, auth.user.id);
+      const allowedAssetIds = album.isLocked ? lockedAssetIds : sharableAssetIds;
+      if (allowedAssetIds.size === 0) {
+        continue;
+      }
       const existingAssetIds = await this.albumRepository.getAssetIds(albumId, [...allowedAssetIds]);
       const notPresentAssetIds = [...allowedAssetIds.difference(existingAssetIds)];
       if (notPresentAssetIds.length === 0) {
         continue;
       }
-      const album = await this.findOrFail(albumId, auth.user.id);
       results.error = undefined;
       results.success = true;
 
@@ -311,6 +353,9 @@ export class AlbumService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AlbumShare, ids: [id] });
 
     const album = await this.findOrFail(id, auth.user.id);
+    if (album.isLocked) {
+      throw new BadRequestException('Locked albums cannot be shared');
+    }
     const addedUserIds: string[] = [];
 
     for (const { userId, role } of albumUsers) {

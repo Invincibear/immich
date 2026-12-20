@@ -413,6 +413,7 @@ export const getMocks = () => {
 
   // every new user gets a cluster group, which is incidental to most tests
   mocks.clusterGroup.create.mockResolvedValue(ClusterGroupFactory.create());
+  mocks.album.getAssetIdsMatchingLock.mockImplementation((_isLocked, ids) => Promise.resolve(new Set(ids)));
 
   return mocks;
 };

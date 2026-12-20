@@ -89,6 +89,10 @@ export const AlbumResponseSchema = z
       .describe('UTC representation of (local) end date (latest asset)'),
     isActivityEnabled: z.boolean().describe('Activity feed enabled'),
     isPinned: z.boolean().describe('Is album pinned'),
+    isLocked: z
+      .boolean()
+      .describe('Is locked album (only visible from a PIN-unlocked session)')
+      .meta(new HistoryBuilder().added('v4.1.0').alpha('v4.1.0').getExtensions()),
     order: AssetOrderSchema.optional(),
     contributorCounts: z.array(ContributorCountResponseSchema).optional(),
   })
@@ -127,6 +131,11 @@ export class CreateAlbumDto extends createZodDto({
     ),
   albumUsers: z.array(AlbumUserCreateSchema).optional().describe('Album users'),
   assetIds: z.array(z.uuidv4()).optional().describe('Initial asset IDs'),
+  isLocked: z
+    .boolean()
+    .optional()
+    .describe('Create a locked album, which only holds locked assets and requires a PIN-unlocked session')
+    .meta(new HistoryBuilder().added('v4.1.0').alpha('v4.1.0').getExtensions()),
 }) {}
 
 export class AlbumsAddAssetsDto extends createZodDto({
@@ -166,7 +175,14 @@ export class GetAlbumsDto extends createZodDto({
   isShared: stringToBool
     .optional()
     .describe('Filter by shared status: true = only shared, false = not shared, undefined = no filter'),
-  assetId: z.uuidv4().optional().describe('Filter albums containing this asset ID (ignores other parameters)'),
+  assetId: z
+    .uuidv4()
+    .optional()
+    .describe('Filter albums containing this asset ID (ignores other parameters except isLocked)'),
+  isLocked: stringToBool
+    .optional()
+    .describe('true = only locked albums (requires a PIN-unlocked session); otherwise locked albums are excluded')
+    .meta(new HistoryBuilder().added('v4.1.0').alpha('v4.1.0').getExtensions()),
 }) {}
 
 export class AlbumStatisticsResponseDto extends createZodDto({
@@ -195,6 +211,7 @@ export type MapAlbumDto = {
   id: string;
   isActivityEnabled: boolean;
   isPinned: boolean;
+  isLocked: boolean;
   order: AssetOrder;
 };
 
@@ -238,6 +255,7 @@ export const mapAlbum = (entity: MaybeDehydrated<MapAlbumDto>, { auth }: { auth?
     assetCount: entity.assets?.length || 0,
     isActivityEnabled: entity.isActivityEnabled,
     isPinned: entity.isPinned,
+    isLocked: entity.isLocked,
     order: entity.order,
   };
 };

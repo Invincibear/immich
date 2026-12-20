@@ -118,6 +118,10 @@ export class AssetService extends BaseService {
       throw new BadRequestException('Asset not found');
     }
 
+    if (rest.visibility !== undefined) {
+      await this.albumRepository.removeAssetsFromAllByLock([id], rest.visibility !== AssetVisibility.Locked);
+    }
+
     if (Object.values(dto).some((value) => value !== undefined)) {
       const { isFavorite, visibility, livePhotoVideoId } = rest;
       const changesVisibility = visibility !== undefined || livePhotoVideoId !== undefined;
@@ -188,8 +192,8 @@ export class AssetService extends BaseService {
       await this.assetRepository.updateAll(ids, assetDto);
     }
 
-    if (visibility === AssetVisibility.Locked) {
-      await this.albumRepository.removeAssetsFromAll(ids);
+    if (visibility !== undefined) {
+      await this.albumRepository.removeAssetsFromAllByLock(ids, visibility !== AssetVisibility.Locked);
     }
 
     if (shouldWriteSidecar || Object.keys(assetDto).length > 0) {
