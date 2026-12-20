@@ -219,6 +219,7 @@ const album = ({
     id: crypto.randomUUID(),
     albumName: 'Test Album',
     description: '',
+    isLocked: false,
     albumThumbnailAssetId: null,
     albumUsers: members,
     assetCount: 0,

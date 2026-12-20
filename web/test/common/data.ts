@@ -788,7 +788,11 @@ export class MockData {
   }
 
   createAlbum(dto: CreateAlbumDto) {
-    const album = factory.album({ albumName: dto.albumName, description: dto.description ?? '' });
+    const album = factory.album({
+      albumName: dto.albumName,
+      description: dto.description ?? '',
+      isLocked: dto.isLocked ?? false,
+    });
     this.addAlbums(album).addToAlbum(
       album.id,
       (dto.assetIds ?? []).map((id) => ({ id })),
@@ -1365,10 +1369,11 @@ export class MockData {
       }));
   }
 
-  albumList(assetId?: string) {
+  albumList(assetId?: string, isLocked = false) {
     return [...this.albums.keys()]
       .filter((albumId) => assetId === undefined || this.albumAssets.get(albumId)?.has(assetId))
-      .map((albumId) => this.getAlbum(albumId)!);
+      .map((albumId) => this.getAlbum(albumId)!)
+      .filter((album) => album.isLocked === isLocked);
   }
 
   sampleAssets(count: number, seed = 1) {

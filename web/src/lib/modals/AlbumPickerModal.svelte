@@ -5,7 +5,13 @@
     AlbumModalRowType,
     isSelectableRowType,
   } from '#lib/components/shared-components/album-selection/album-selection-utils.ts';
-  import { createAlbumMutation, getAllAlbumsQuery, getRecentAlbumsQuery } from '#lib/queries/album.query.ts';
+  import {
+    createAlbumMutation,
+    getAllAlbumsQuery,
+    getLockedAlbumsQuery,
+    getRecentAlbumsQuery,
+    getRecentLockedAlbumsQuery,
+  } from '#lib/queries/album.query.ts';
   import { createQuery, executeMutation } from '#lib/queries/client.ts';
   import { albumViewSettings } from '#lib/stores/preferences.store.ts';
   import { type AlbumResponseDto } from '@immich/sdk';
@@ -15,9 +21,17 @@
   import AlbumListItem from '../components/asset-viewer/AlbumListItem.svelte';
   import NewAlbumListItem from '../components/shared-components/album-selection/NewAlbumListItem.svelte';
 
+  type Props = {
+    onClose: (albums?: AlbumResponseDto[]) => void;
+    selectedItemsCount?: number;
+    locked?: boolean;
+  };
+
+  let { onClose, selectedItemsCount, locked = false }: Props = $props();
+
   const queries = {
-    albums: createQuery(getAllAlbumsQuery),
-    recentAlbums: createQuery(getRecentAlbumsQuery),
+    albums: createQuery(() => (locked ? getLockedAlbumsQuery() : getAllAlbumsQuery())),
+    recentAlbums: createQuery(() => (locked ? getRecentLockedAlbumsQuery() : getRecentAlbumsQuery())),
   };
 
   const albums = $derived(queries.albums.data ?? []);
@@ -25,13 +39,6 @@
   const loading = $derived(queries.albums.isPending);
   let search = $state('');
   let selectedRowIndex: number = $state(-1);
-
-  type Props = {
-    onClose: (albums?: AlbumResponseDto[]) => void;
-    selectedItemsCount?: number;
-  };
-
-  let { onClose, selectedItemsCount }: Props = $props();
 
   const multiSelectedAlbumIds: string[] = $state([]);
   const multiSelectActive = $derived(multiSelectedAlbumIds.length > 0);
@@ -43,7 +50,7 @@
   const selectableRowCount = $derived(albumModalRows.filter((row) => isSelectableRowType(row.type)).length);
 
   const onNewAlbum = (name: string) =>
-    executeMutation(createAlbumMutation, [{ createAlbumDto: { albumName: name } }], {
+    executeMutation(createAlbumMutation, [{ createAlbumDto: { albumName: name, isLocked: locked || undefined } }], {
       onSuccess: (album) => onClose([album]),
     });
 

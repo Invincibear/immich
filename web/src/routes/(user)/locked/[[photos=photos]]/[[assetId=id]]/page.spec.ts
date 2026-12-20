@@ -1,8 +1,10 @@
 import { authManager } from '#lib/managers/auth-manager.svelte.ts';
 import { Route } from '#lib/route.ts';
+import { factory } from '#test/unit/factories.ts';
 import { test } from '#test/unit/fixtures.ts';
 import { isRedirect } from '@sveltejs/kit';
 import { expect } from 'vitest';
+import { page } from 'vitest/browser';
 import Page from './+page.svelte';
 import { load } from './+page.ts';
 
@@ -95,4 +97,19 @@ test('opens the locked folder after locking and unlocking again', async ({
   data.setAuthStatus({ isElevated: true });
 
   await expect(runLoad(Route.locked())).resolves.toMatchObject({ meta: { title: 'locked_folder' } });
+});
+
+test('lists locked albums and never normal albums', async ({ data, router, render, settle, api }) => {
+  data.setAuthStatus({ pinCode: true, isElevated: true });
+  const secret = factory.album({ albumName: 'Secret', isLocked: true });
+  data.addAlbums([secret, factory.album({ albumName: 'Holiday' })]);
+  await router.goto(Route.locked());
+  await render(Page, load);
+  await settle();
+
+  const section = page.getByTestId('locked-albums');
+  await expect.element(section.getByText('Secret')).toBeVisible();
+  await expect.element(section.getByText('Holiday')).not.toBeInTheDocument();
+  await expect.element(section.getByRole('link').first()).toHaveAttribute('href', Route.viewLockedAlbum(secret));
+  expect(api.getAllAlbums).toHaveBeenCalledWith(expect.objectContaining({ params: { isLocked: true } }));
 });

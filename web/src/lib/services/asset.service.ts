@@ -11,9 +11,10 @@ import AssetSelectionChangeDateModal from '#lib/modals/AssetSelectionChangeDateM
 import AssetTagModal from '#lib/modals/AssetTagModal.svelte';
 import AssetUpdateDescriptionConfirmModal from '#lib/modals/AssetUpdateDescriptionConfirmModal.svelte';
 import GeolocationPointPickerModal from '#lib/modals/GeolocationPointPickerModal.svelte';
+import MoveToLockedFolderModal from '#lib/modals/MoveToLockedFolderModal.svelte';
 import ProfileImageCropperModal from '#lib/modals/ProfileImageCropperModal.svelte';
 import SharedLinkCreateModal from '#lib/modals/SharedLinkCreateModal.svelte';
-import { removeAssetFromAlbumMutation } from '#lib/queries/album.query.ts';
+import { addAssetsToAlbumsMutation, removeAssetFromAlbumMutation } from '#lib/queries/album.query.ts';
 import {
   deleteAssetsMutation,
   getAssetInfoQuery,
@@ -725,26 +726,65 @@ const handleUnarchive = (asset: AssetResponseDto) =>
     [{ id: asset.id, updateAssetDto: { visibility: AssetVisibility.Timeline } }],
   );
 
+export const handleMoveToLockedFolder = async (
+  ids: string[],
+  { beforeMove, onMoved }: { beforeMove?: () => void; onMoved?: (ids: string[]) => void } = {},
+) => {
+  const result = (await modalManager.show(MoveToLockedFolderModal, {})) as { albumId?: string } | undefined;
+  if (!result) {
+    return false;
+  }
+
+  beforeMove?.();
+
+  const status = { moved: false };
+  await executeMutation(
+    () => updateAssetsMutation({ error: { toast: 'errors.unable_to_save_settings' } }),
+    [{ assetBulkUpdateDto: { ids, visibility: AssetVisibility.Locked } }],
+    {
+      onSuccess: () => {
+        status.moved = true;
+        onMoved?.(ids);
+      },
+    },
+  );
+
+  if (status.moved && result.albumId) {
+    await executeMutation(() => addAssetsToAlbumsMutation({ isLocked: true }), {
+      albumIds: [result.albumId],
+      assetIds: ids,
+    });
+  }
+
+  return status.moved;
+};
+
 const handleToggleLocked = async (asset: AssetResponseDto) => {
   const $t = await getFormatter();
   const isLocked = asset.visibility === AssetVisibility.Locked;
 
+  if (!isLocked) {
+    await handleMoveToLockedFolder([asset.id], {
+      beforeMove: () => assetViewerManager.emit('AssetLeave', { asset, reason: 'lock' }),
+    });
+    return;
+  }
+
   const isConfirmed = await modalManager.showDialog({
-    title: isLocked ? $t('remove_from_locked_folder') : $t('move_to_locked_folder'),
-    prompt: isLocked ? $t('remove_from_locked_folder_confirmation') : $t('move_to_locked_folder_confirmation'),
+    title: $t('remove_from_locked_folder'),
+    prompt: $t('remove_from_locked_folder_confirmation'),
     confirmText: $t('move'),
-    confirmColor: isLocked ? 'danger' : 'primary',
-    icon: isLocked ? mdiLockOpenVariantOutline : mdiLockOutline,
+    confirmColor: 'danger',
+    icon: mdiLockOpenVariantOutline,
   });
   if (!isConfirmed) {
     return;
   }
 
-  const visibility = isLocked ? AssetVisibility.Timeline : AssetVisibility.Locked;
-  assetViewerManager.emit('AssetLeave', { asset, reason: isLocked ? 'unlock' : 'lock' });
+  assetViewerManager.emit('AssetLeave', { asset, reason: 'unlock' });
   await executeMutation(
     () => updateAssetsMutation({ error: { toast: 'errors.unable_to_save_settings' } }),
-    [{ assetBulkUpdateDto: { ids: [asset.id], visibility } }],
+    [{ assetBulkUpdateDto: { ids: [asset.id], visibility: AssetVisibility.Timeline } }],
   );
 };
 

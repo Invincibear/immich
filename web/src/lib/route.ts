@@ -46,6 +46,7 @@ export const Route = {
   // albums
   albums: () => '/albums',
   viewAlbum: ({ id }: { id: string }) => `/albums/${id}`,
+  viewLockedAlbum: ({ id }: { id: string }) => `/locked/albums/${id}`,
   viewAlbumAsset: ({ albumId, assetId }: { albumId: string; assetId: string }) =>
     `/albums/${albumId}/photos/${assetId}`,
 

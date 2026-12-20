@@ -3,6 +3,7 @@
   import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
   import { updateAssetsMutation } from '#lib/queries/asset.query.ts';
   import { executeMutation } from '#lib/queries/client.ts';
+  import { handleMoveToLockedFolder } from '#lib/services/asset.service.ts';
   import type { OnSetVisibility } from '#lib/utils/actions.ts';
   import { AssetVisibility } from '@immich/sdk';
   import { Button, modalManager } from '@immich/ui';
@@ -19,6 +20,16 @@
   let loading = $state(false);
 
   const setLockedVisibility = async () => {
+    if (!unlock) {
+      loading = true;
+      await handleMoveToLockedFolder(
+        assetMultiSelectManager.assets.map(({ id }) => id),
+        { onMoved: onVisibilitySet },
+      );
+      loading = false;
+      return;
+    }
+
     const isConfirmed = await modalManager.showDialog({
       title: unlock ? $t('remove_from_locked_folder') : $t('move_to_locked_folder'),
       prompt: unlock ? $t('remove_from_locked_folder_confirmation') : $t('move_to_locked_folder_confirmation'),

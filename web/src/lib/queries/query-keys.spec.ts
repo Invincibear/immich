@@ -6,7 +6,10 @@ import {
   getAlbumStatisticsQuery,
   getAlbumsByAssetQuery,
   getAllAlbumsQuery,
+  getLockedAlbumQuery,
+  getLockedAlbumsQuery,
   getRecentAlbumsQuery,
+  getRecentLockedAlbumsQuery,
 } from '#lib/queries/album.query.ts';
 import { getApiKeysQuery } from '#lib/queries/api-key.query.ts';
 import {
@@ -132,6 +135,9 @@ const queries: Record<string, QueryFactory> = {
   getRecentAlbumsQuery: () => getRecentAlbumsQuery(),
   getAlbumQuery: () => getAlbumQuery(id),
   getAlbumsByAssetQuery: () => getAlbumsByAssetQuery('asset-id'),
+  getLockedAlbumsQuery: () => getLockedAlbumsQuery(),
+  getRecentLockedAlbumsQuery: () => getRecentLockedAlbumsQuery(),
+  getLockedAlbumQuery: () => getLockedAlbumQuery(id),
   getAlbumStatisticsQuery: () => getAlbumStatisticsQuery(),
   getAlbumInfoQuery: () => getAlbumInfoQuery(id),
   getAlbumMapMarkersQuery: () => getAlbumMapMarkersQuery(id),

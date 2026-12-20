@@ -358,7 +358,7 @@ export const createHandlers = (data: MockData): Handlers => {
       return { status: 204 };
     },
 
-    getAllAlbums: ({ params = {} }) => ({ json: data.albumList(params.assetId) }),
+    getAllAlbums: ({ params = {} }) => ({ json: data.albumList(params.assetId, params.isLocked) }),
     createAlbum: ({ body }) => ({ status: 201, json: data.createAlbum(body) }),
     deleteAlbum: ({ params }) => {
       data.deleteAlbum(params.id);

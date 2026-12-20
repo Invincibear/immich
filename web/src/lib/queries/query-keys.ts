@@ -61,7 +61,7 @@ export const QueryKeys = {
   adminUserStatistics: ({ id }: IdParams) => [...QueryKeys.adminUser({ id }), 'statistics'],
 
   // albums
-  albums: (...params: [{ assetId?: string }?]) => ['albums', ...params],
+  albums: (...params: [{ assetId?: string; isLocked?: boolean }?]) => ['albums', ...params],
   albumStatistics: () => [...QueryKeys.albums(), 'statistics'],
   album: ({ id }: IdParams) => [...QueryKeys.albums(), id],
   albumMapMarkers: ({ id }: IdParams) => [...QueryKeys.album({ id }), 'map-markers'],

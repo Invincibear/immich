@@ -6,10 +6,11 @@
 
   type Props = {
     assetIds: string[];
+    locked?: boolean;
     onClose: () => void;
   };
 
-  const { assetIds, onClose }: Props = $props();
+  const { assetIds, locked = false, onClose }: Props = $props();
 
   const handleClose = async (albums?: AlbumResponseDto[]) => {
     const albumIds = (albums ?? []).map(({ id }) => id);
@@ -18,8 +19,12 @@
       return;
     }
 
-    await executeMutation(addAssetsToAlbumsMutation, { albumIds, assetIds }, { onSuccess: onClose });
+    await executeMutation(
+      () => addAssetsToAlbumsMutation({ isLocked: locked }),
+      { albumIds, assetIds },
+      { onSuccess: onClose },
+    );
   };
 </script>
 
-<AlbumPickerModal selectedItemsCount={assetIds.length} onClose={handleClose} />
+<AlbumPickerModal selectedItemsCount={assetIds.length} {locked} onClose={handleClose} />

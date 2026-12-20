@@ -60,6 +60,25 @@ export const getAlbumQuery = (id: string) =>
     select: findOrFail(id),
   });
 
+export const getLockedAlbumsQuery = () =>
+  queryOptions({
+    queryKey: QueryKeys.albums({ isLocked: true }),
+    queryFn: ({ signal }) => getAllAlbums({ isLocked: true }, { signal }),
+  });
+
+export const getRecentLockedAlbumsQuery = () =>
+  queryOptions({
+    ...getLockedAlbumsQuery(),
+    select: (albums) =>
+      [...albums].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, 3),
+  });
+
+export const getLockedAlbumQuery = (id: string) =>
+  queryOptions({
+    ...getLockedAlbumsQuery(),
+    select: findOrFail(id),
+  });
+
 export const getAlbumsByAssetQuery = (assetId: string) =>
   queryOptions({
     queryKey: QueryKeys.albums({ assetId }),
@@ -127,7 +146,13 @@ export const deleteAlbumMutation = (meta?: MutationMeta) =>
     meta: meta ?? { error: { toast: 'errors.unable_to_delete_album' } },
   });
 
-const notifyAddToAlbum = ($t: MessageFormatter, albumId: string, assetIds: string[], results: BulkIdResponseDto[]) => {
+const notifyAddToAlbum = (
+  $t: MessageFormatter,
+  albumId: string,
+  assetIds: string[],
+  results: BulkIdResponseDto[],
+  isLocked: boolean,
+) => {
   const successCount = results.filter(({ success }) => success).length;
   const duplicateCount = results.filter(({ error }) => error === 'duplicate').length;
   let description: string | undefined;
@@ -140,7 +165,8 @@ const notifyAddToAlbum = ($t: MessageFormatter, albumId: string, assetIds: strin
     description = $t('assets_added_to_album_partial_count', { values: { successCount, totalCount: assetIds.length } });
   }
 
-  const button = { label: $t('view_album'), onclick: () => goto(Route.viewAlbum({ id: albumId })) };
+  const route = isLocked ? Route.viewLockedAlbum({ id: albumId }) : Route.viewAlbum({ id: albumId });
+  const button = { label: $t('view_album'), onclick: () => goto(route) };
   if (description) {
     toastManager.primary({ description, button }, { timeout: 5000 });
     return;
@@ -171,7 +197,10 @@ const notifyAddToAlbums = (
   }
 };
 
-export const addAssetsToAlbumsMutation = ({ notify = true }: { notify?: boolean } = {}) =>
+export const addAssetsToAlbumsMutation = ({
+  notify = true,
+  isLocked = false,
+}: { notify?: boolean; isLocked?: boolean } = {}) =>
   mutationOptions({
     mutationFn: ({
       albumIds,
@@ -188,7 +217,7 @@ export const addAssetsToAlbumsMutation = ({ notify = true }: { notify?: boolean 
       if (notify) {
         const $t = await getFormatter();
         if (Array.isArray(results)) {
-          notifyAddToAlbum($t, albumIds[0], assetIds, results);
+          notifyAddToAlbum($t, albumIds[0], assetIds, results, isLocked);
         } else {
           notifyAddToAlbums($t, albumIds, assetIds, results);
         }
