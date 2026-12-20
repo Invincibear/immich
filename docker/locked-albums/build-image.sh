@@ -20,9 +20,11 @@ sed -i "s#$upstream_source#$fork_source#" "$workdir/Dockerfile"
 grep -qF "${FORK_REPO}/archive/refs/tags/" "$workdir/Dockerfile"
 
 cd "$workdir"
+inputs=$(VERSION="$UPSTREAM_VERSION" bash .github/scripts/upstream-inputs.sh)
 while IFS='=' read -r name value; do
+  [[ -n $value ]] || { echo "missing build input $name" >&2; exit 1; }
   export "$name=$value"
-done < <(VERSION="$UPSTREAM_VERSION" .github/scripts/upstream-inputs.sh)
+done <<<"$inputs"
 
 VERSION="$FORK_REF" SOURCE="$FORK_REPO" docker buildx bake image-main-local \
   --set "image-main-local.tags=$IMAGE" \
