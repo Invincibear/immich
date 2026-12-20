@@ -47,7 +47,7 @@ export class TimelineService extends BaseService {
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {
     if (dto.visibility === AssetVisibility.Locked) {
       requireElevatedPermission(auth);
-      dto.userId = auth.user.id;
+      dto.userId ||= auth.user.id;
     }
 
     if (dto.albumId) {

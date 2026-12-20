@@ -2,16 +2,18 @@
 
 -- SyncRepository.album.getCreatedAfter
 select
-  "albumId" as "id",
-  "createId"
+  "album_user"."albumId" as "id",
+  "album_user"."createId"
 from
   "album_user"
+  inner join "album" on "album"."id" = "album_user"."albumId"
+  and "album"."isLocked" = $1
 where
-  "userId" = $1
-  and "createId" >= $2
-  and "createId" < $3
+  "album_user"."userId" = $2
+  and "album_user"."createId" >= $3
+  and "album_user"."createId" < $4
 order by
-  "createId" asc
+  "album_user"."createId" asc
 
 -- SyncRepository.album.getDeletes
 select
@@ -45,6 +47,7 @@ from
 where
   "album"."updateId" < $2
   and "album"."updateId" > $3
+  and "album"."isLocked" = $4
 order by
   "album"."updateId" asc
 
@@ -114,12 +117,14 @@ select
 from
   "asset" as "asset"
   inner join "album_asset" on "album_asset"."assetId" = "asset"."id"
+  inner join "album" on "album"."id" = "album_asset"."albumId"
+  and "album"."isLocked" = $2
   inner join "album_user" on "album_user"."albumId" = "album_asset"."albumId"
 where
-  "asset"."updateId" < $2
-  and "asset"."updateId" > $3
-  and "album_asset"."updateId" <= $4
-  and "album_user"."userId" = $5
+  "asset"."updateId" < $3
+  and "asset"."updateId" > $4
+  and "album_asset"."updateId" <= $5
+  and "album_user"."userId" = $6
 order by
   "asset"."updateId" asc
 
@@ -152,11 +157,13 @@ select
 from
   "album_asset" as "album_asset"
   inner join "asset" on "asset"."id" = "album_asset"."assetId"
+  inner join "album" on "album"."id" = "album_asset"."albumId"
+  and "album"."isLocked" = $2
   inner join "album_user" on "album_user"."albumId" = "album_asset"."albumId"
 where
-  "album_asset"."updateId" < $2
-  and "album_asset"."updateId" > $3
-  and "album_user"."userId" = $4
+  "album_asset"."updateId" < $3
+  and "album_asset"."updateId" > $4
+  and "album_user"."userId" = $5
 order by
   "album_asset"."updateId" asc
 
@@ -230,12 +237,14 @@ select
 from
   "asset_exif" as "asset_exif"
   inner join "album_asset" on "album_asset"."assetId" = "asset_exif"."assetId"
+  inner join "album" on "album"."id" = "album_asset"."albumId"
+  and "album"."isLocked" = $1
   inner join "album_user" on "album_user"."albumId" = "album_asset"."albumId"
 where
-  "asset_exif"."updateId" < $1
-  and "asset_exif"."updateId" > $2
-  and "album_asset"."updateId" <= $3
-  and "album_user"."userId" = $4
+  "asset_exif"."updateId" < $2
+  and "asset_exif"."updateId" > $3
+  and "album_asset"."updateId" <= $4
+  and "album_user"."userId" = $5
 order by
   "asset_exif"."updateId" asc
 
@@ -271,11 +280,12 @@ from
   "album_asset" as "album_asset"
   inner join "asset_exif" on "asset_exif"."assetId" = "album_asset"."assetId"
   inner join "album" on "album"."id" = "album_asset"."albumId"
+  and "album"."isLocked" = $1
   left join "album_user" on "album_user"."albumId" = "album_asset"."albumId"
 where
-  "album_asset"."updateId" < $1
-  and "album_asset"."updateId" > $2
-  and "album_user"."userId" = $3
+  "album_asset"."updateId" < $2
+  and "album_asset"."updateId" > $3
+  and "album_user"."userId" = $4
 order by
   "album_asset"."updateId" asc
 
@@ -309,8 +319,10 @@ where
       "album_user"."albumId" as "id"
     from
       "album_user"
+      inner join "album" on "album"."id" = "album_user"."albumId"
+      and "album"."isLocked" = $3
     where
-      "album_user"."userId" = $3
+      "album_user"."userId" = $4
   )
 order by
   "album_asset_audit"."id" asc
@@ -322,11 +334,13 @@ select
   "album_asset"."updateId"
 from
   "album_asset" as "album_asset"
+  inner join "album" on "album"."id" = "album_asset"."albumId"
+  and "album"."isLocked" = $1
   inner join "album_user" on "album_user"."albumId" = "album_asset"."albumId"
 where
-  "album_asset"."updateId" < $1
-  and "album_asset"."updateId" > $2
-  and "album_user"."userId" = $3
+  "album_asset"."updateId" < $2
+  and "album_asset"."updateId" > $3
+  and "album_user"."userId" = $4
 order by
   "album_asset"."updateId" asc
 
@@ -361,8 +375,10 @@ where
       "album_user"."albumId" as "id"
     from
       "album_user"
+      inner join "album" on "album"."id" = "album_user"."albumId"
+      and "album"."isLocked" = $3
     where
-      "album_user"."userId" = $3
+      "album_user"."userId" = $4
   )
 order by
   "album_user_audit"."id" asc
@@ -383,8 +399,10 @@ where
       "albumUsers"."albumId" as "id"
     from
       "album_user" as "albumUsers"
+      inner join "album" on "album"."id" = "albumUsers"."albumId"
+      and "album"."isLocked" = $3
     where
-      "albumUsers"."userId" = $3
+      "albumUsers"."userId" = $4
   )
 order by
   "album_user"."updateId" asc

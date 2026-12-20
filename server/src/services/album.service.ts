@@ -19,9 +19,9 @@ import { AlbumUserRole, Permission } from 'src/enum.js';
 import { AlbumAssetCount } from 'src/repositories/album.repository.js';
 import { Resource } from 'src/resource-paths.js';
 import { BaseService } from 'src/services/base.service.js';
+import { requireElevatedPermission } from 'src/utils/access.js';
 import { addAssets, removeAssets } from 'src/utils/asset.util.js';
 import { asDateTimeString } from 'src/utils/date.js';
-import { requireElevatedPermission } from 'src/utils/access.js';
 import { findOrFail } from 'src/utils/misc.js';
 import { getPreferences } from 'src/utils/preferences.js';
 
@@ -136,7 +136,7 @@ export class AlbumService extends BaseService {
       ids: dto.assetIds || [],
     });
     const matchingAssetIds = await this.albumRepository.getAssetIdsMatchingLock(isLocked, [...allowedAssetIdsSet]);
-    const assetIds = [...allowedAssetIdsSet].filter((id) => matchingAssetIds.has(id));
+    const assetIds = [...allowedAssetIdsSet.intersection(matchingAssetIds)];
 
     const userMetadata = await this.userRepository.getMetadata(auth.user.id);
 
@@ -220,7 +220,11 @@ export class AlbumService extends BaseService {
     const added = await addAssets(
       auth,
       { access: this.accessRepository, bulk: this.albumRepository },
-      { parentId: id, assetIds: dto.ids.filter((id) => matchingAssetIds.has(id)), permission: getAssetPermission(album) },
+      {
+        parentId: id,
+        assetIds: dto.ids.filter((id) => matchingAssetIds.has(id)),
+        permission: getAssetPermission(album),
+      },
     );
     const addedById = new Map(added.map((result) => [result.id, result]));
     const results: BulkIdResponseDto[] = dto.ids.map(

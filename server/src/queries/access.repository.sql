@@ -33,7 +33,8 @@ from
 where
   "album"."id" in ($1)
   and "album"."isActivityEnabled" = $2
-  and "user"."id" = $3
+  and "album"."isLocked" = $3
+  and "user"."id" = $4
   and "album"."deletedAt" is null
 
 -- AccessRepository.album.checkOwnerAccess
@@ -46,6 +47,7 @@ from
   and "album_user"."userId" = $1
 where
   "album"."id" in ($2)
+  and "album"."isLocked" = $3
   and "album"."deletedAt" is null
 
 -- AccessRepository.album.checkSharedAlbumAccess
@@ -59,17 +61,21 @@ from
 where
   "album"."id" in ($1)
   and "album"."deletedAt" is null
-  and "user"."id" = $2
-  and "album_user"."role" in ($3, $4)
+  and "album"."isLocked" = $2
+  and "user"."id" = $3
+  and "album_user"."role" in ($4, $5)
 
 -- AccessRepository.album.checkSharedLinkAccess
 select
   "shared_link"."albumId"
 from
   "shared_link"
+  inner join "album" on "album"."id" = "shared_link"."albumId"
+  and "album"."deletedAt" is null
+  and "album"."isLocked" = $1
 where
-  "shared_link"."id" = $1
-  and "shared_link"."albumId" in ($2)
+  "shared_link"."id" = $2
+  and "shared_link"."albumId" in ($3)
 
 -- AccessRepository.asset.checkAlbumAccess
 with
@@ -85,6 +91,7 @@ from
   inner join "album_asset" as "albumAssets" on "album"."id" = "albumAssets"."albumId"
   inner join "asset" on "asset"."id" = "albumAssets"."assetId"
   and "asset"."deletedAt" is null
+  and "asset"."visibility" != 'locked'
   left join "album_user" as "albumUsers" on "albumUsers"."albumId" = "album"."id"
   left join "user" on "user"."id" = "albumUsers"."userId"
   and "user"."deletedAt" is null
@@ -96,6 +103,7 @@ where
   )
   and "user"."id" = $2
   and "album"."deletedAt" is null
+  and "album"."isLocked" = $3
 
 -- AccessRepository.asset.checkOwnerAccess
 select
@@ -160,14 +168,16 @@ from
       "link"
       inner join "album" on "album"."id" = "link"."albumId"
       and "album"."deletedAt" is null
+      and "album"."isLocked" = $3
       inner join "album_asset" on "album_asset"."albumId" = "album"."id"
     where
       "album_asset"."assetId" = "asset"."id"
     limit
-      $3
+      $4
   ) as "membership" on true
 where
   "asset"."deletedAt" is null
+  and "asset"."visibility" != 'locked'
   and (
     "asset"."id" = any ("target"."ids")
     or "asset"."livePhotoVideoId" = any ("target"."ids")

@@ -2453,7 +2453,7 @@
         "operationId": "getAllAlbums",
         "parameters": [
           {
-            "description": "Filter albums containing this asset ID (ignores other parameters)",
+            "description": "Filter albums containing this asset ID (ignores other parameters except isLocked)",
             "in": "query",
             "name": "assetId",
             "required": false,
@@ -2473,6 +2473,26 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
             }
+          },
+          {
+            "description": "true = only locked albums (requires a PIN-unlocked session); otherwise locked albums are excluded",
+            "in": "query",
+            "name": "isLocked",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            },
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v4.1.0"
+              },
+              {
+                "state": "Alpha",
+                "version": "v4.1.0"
+              }
+            ],
+            "x-immich-state": "Alpha"
           },
           {
             "description": "Filter by ownership: true = only owned, false = only shared-with-me, undefined = no filter",
@@ -21651,6 +21671,21 @@
             "description": "Activity feed enabled",
             "type": "boolean"
           },
+          "isLocked": {
+            "description": "Is locked album (only visible from a PIN-unlocked session)",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v4.1.0"
+              },
+              {
+                "state": "Alpha",
+                "version": "v4.1.0"
+              }
+            ],
+            "x-immich-state": "Alpha"
+          },
           "isPinned": {
             "description": "Is album pinned",
             "type": "boolean"
@@ -21688,6 +21723,7 @@
           "hasSharedLink",
           "id",
           "isActivityEnabled",
+          "isLocked",
           "isPinned",
           "shared",
           "updatedAt"
@@ -23865,6 +23901,21 @@
                 "version": "v4.0.0"
               }
             ]
+          },
+          "isLocked": {
+            "description": "Create a locked album, which only holds locked assets and requires a PIN-unlocked session",
+            "type": "boolean",
+            "x-immich-history": [
+              {
+                "state": "Added",
+                "version": "v4.1.0"
+              },
+              {
+                "state": "Alpha",
+                "version": "v4.1.0"
+              }
+            ],
+            "x-immich-state": "Alpha"
           }
         },
         "required": [

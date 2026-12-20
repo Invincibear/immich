@@ -1004,6 +1004,8 @@ export type AlbumResponseDto = {
     id: string;
     /** Activity feed enabled */
     isActivityEnabled: boolean;
+    /** Is locked album (only visible from a PIN-unlocked session) */
+    isLocked: boolean;
     /** Is album pinned */
     isPinned: boolean;
     /** Last modified asset timestamp */
@@ -1030,6 +1032,8 @@ export type CreateAlbumDto = {
     assetIds?: string[];
     /** Album description */
     description?: string | null;
+    /** Create a locked album, which only holds locked assets and requires a PIN-unlocked session */
+    isLocked?: boolean;
 };
 export type AlbumsAddAssetsDto = {
     /** Album IDs */
@@ -4700,9 +4704,10 @@ export function getUserStatisticsAdmin({ id, isFavorite, isTrashed, visibility }
 /**
  * List all albums
  */
-export function getAllAlbums({ assetId, id, isOwned, isShared, name }: {
+export function getAllAlbums({ assetId, id, isLocked, isOwned, isShared, name }: {
     assetId?: string;
     id?: string;
+    isLocked?: boolean;
     isOwned?: boolean;
     isShared?: boolean;
     name?: string;
@@ -4713,6 +4718,7 @@ export function getAllAlbums({ assetId, id, isOwned, isShared, name }: {
     }>(`/albums${QS.query(QS.explode({
         assetId,
         id,
+        isLocked,
         isOwned,
         isShared,
         name

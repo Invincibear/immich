@@ -51,7 +51,7 @@ describe(TimelineService.name, () => {
 
   describe('getTimeBucket', () => {
     it('should return the assets for a album time bucket if user has album.read', async () => {
-      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-id']), undefined);
+      mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set(['album-id']));
       const json = `[{ id: ['asset-id'] }]`;
       mocks.asset.getTimeBucket.mockResolvedValue({ assets: json });
 
@@ -59,7 +59,11 @@ describe(TimelineService.name, () => {
         json,
       );
 
-      expect(mocks.access.album.checkOwnerAccess).toHaveBeenCalledWith(authStub.admin.user.id, new Set(['album-id']), undefined);
+      expect(mocks.access.album.checkOwnerAccess).toHaveBeenCalledWith(
+        authStub.admin.user.id,
+        new Set(['album-id']),
+        undefined,
+      );
       expect(mocks.asset.getTimeBucket).toHaveBeenCalledWith(
         'bucket',
         {

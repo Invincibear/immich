@@ -132,6 +132,7 @@ where
   )
   and "album_asset"."assetId" = $3
   and "album"."deletedAt" is null
+  and "album"."isLocked" = $4
 order by
   "album"."createdAt" desc
 
@@ -153,6 +154,7 @@ where
   )
   and "album_asset"."assetId" in ($2)
   and "album"."deletedAt" is null
+  and "album"."isLocked" = $3
 
 -- AlbumRepository.getMetadataForIds
 select
@@ -168,9 +170,19 @@ select
 from
   "asset"
   inner join "album_asset" on "album_asset"."assetId" = "asset"."id"
+  inner join "album" on "album"."id" = "album_asset"."albumId"
 where
-  "asset"."visibility" in ('archive', 'timeline')
-  and "album_asset"."albumId" in ($1)
+  (
+    (
+      "album"."isLocked" = $1
+      and "asset"."visibility" in ('archive', 'timeline')
+    )
+    or (
+      "album"."isLocked" = $2
+      and "asset"."visibility" = 'locked'
+    )
+  )
+  and "album_asset"."albumId" in ($3)
   and "asset"."deletedAt" is null
 group by
   "album_asset"."albumId"
@@ -234,6 +246,7 @@ from
   and "album_user"."userId" = $2
 where
   "album"."deletedAt" is null
+  and "album"."isLocked" = $3
   and "album_user"."role" = 'owner'
   and (
     exists (
@@ -264,6 +277,7 @@ from
   and "album_user"."userId" = $1
 where
   "album"."deletedAt" is null
+  and "album"."isLocked" = $2
   and "album_user"."role" = 'owner'
   and (
     exists (
@@ -290,6 +304,28 @@ delete from "album_asset"
 where
   "album_asset"."assetId" in ($1)
 
+-- AlbumRepository.removeAssetsFromAllByLock
+delete from "album_asset"
+where
+  "album_asset"."assetId" in ($1)
+  and exists (
+    select
+    from
+      "album"
+    where
+      "album"."id" = "album_asset"."albumId"
+      and "album"."isLocked" = $2
+  )
+
+-- AlbumRepository.getAssetIdsMatchingLock
+select
+  "asset"."id"
+from
+  "asset"
+where
+  "asset"."id" in ($1)
+  and "asset"."visibility" = 'locked'
+
 -- AlbumRepository.getAssetIds
 select
   *
@@ -301,15 +337,16 @@ where
 
 -- AlbumRepository.addAssetIds
 insert into
-  "album_asset"
+  "album_asset" ("albumId", "assetId")
 select
-  $1::uuid as "albumId",
-  unnest($2::uuid[]) as "assetId"
+  "album"."id" as "albumId",
+  "asset"."id" as "assetId"
 from
-  (
-    select
-      1
-  ) as "dummy"
+  "album"
+  inner join "asset" on "asset"."id" = any ($1::uuid[])
+where
+  "album"."id" = $2::uuid
+  and ("asset"."visibility" = 'locked') = "album"."isLocked"
 on conflict do nothing
 
 -- AlbumRepository.create
@@ -338,12 +375,15 @@ with
   ),
   "album_asset" as (
     insert into
-      "album_asset"
+      "album_asset" ("albumId", "assetId")
     select
       "album"."id" as "albumId",
-      unnest($4::uuid[]) as "assetId"
+      "asset"."id" as "assetId"
     from
       "album"
+      inner join "asset" on "asset"."id" = any ($4::uuid[])
+    where
+      ("asset"."visibility" = 'locked') = "album"."isLocked"
     on conflict do nothing
     returning
       "album_asset"."albumId",
@@ -413,6 +453,9 @@ select
   $1 as "assetId"
 from
   "album_asset"
+  inner join "album" on "album"."id" = "album_asset"."albumId"
+  inner join "asset" on "asset"."id" = $2::uuid
 where
-  "album_asset"."assetId" = $2
+  "album_asset"."assetId" = $3
+  and ("asset"."visibility" = 'locked') = "album"."isLocked"
 on conflict do nothing
