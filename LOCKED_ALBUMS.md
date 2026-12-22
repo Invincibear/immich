@@ -1,6 +1,6 @@
 # Locked albums (fork feature)
 
-This fork of Immich v4.0.0 adds **locked albums**: albums that live inside the locked folder, hold only locked
+This fork of Immich (currently v4.0.1) adds **locked albums**: albums that live inside the locked folder, hold only locked
 assets, and are protected by the same PIN as the locked folder. Upstream discussion: immich-app/immich#18429
 (see also #2451).
 
@@ -83,8 +83,38 @@ Merging a new upstream release:
    `ORDER` conflicts).
 3. If upstream added an `isLocked`-like column or locked albums of its own, stop and reconcile the schema first.
 4. `mise //:open-api`, `mise //:sql` (needs a migrated Postgres), `mise //server:test`, `mise //server:test-medium`,
-   `mise //web:test`, web medium tests, and the e2e spec `e2e/src/specs/server/api/locked-album.e2e-spec.ts`.
-5. Tag `vX.Y.Z-locked-albums.1` and build the image.
+   `mise //web:test`, web medium tests, and the e2e API specs (`e2e/src/specs/server/api`).
+5. Check the release for new album endpoints or access paths and add them to the locked album specs (v4.0.1 added
+   `GET /albums/:id/contributions`, which goes through `AlbumRead` and is covered).
+6. Tag `vX.Y.Z-locked-albums.1`, bump `IMAGEGENIUS_REF`/`UPSTREAM_VERSION` in `build-image.sh`, build the image.
+7. Run the upgrade-path harness (below) before deploying.
+
+### Upgrade-path harness
+
+`docker/locked-albums/upgrade-paths.sh` rehearses every path on throwaway containers with synthetic data (two users,
+normal/archived/locked assets, a shared album, a shared link, a partner and an API key), seeded by the stock image the
+server runs today:
+
+| Scenario | Path | Checks |
+| --- | --- | --- |
+| `stock-to-fork` | stock (today) → fork (new) | migration applied once, existing data identical, access rules |
+| `fork-to-fork` | stock → fork (old) + locked album → fork (new) | no re-run, data identical, locked album kept, access rules |
+| `stock-upgrade-then-fork` | stock → stock (new) → fork (new) | as above |
+| `rollback-to-stock` | fork (new) + locked album → `rollback.sql` → stock (new) → fork again | column and migration row removed, only the locked album gone, locked assets still locked, stock starts, re-apply works |
+| `unordered-migration` | fork (new) restarted with a fake upstream migration that sorts before the fork's | it runs, server healthy |
+| `unordered-control` | stock (new) with the same kind of fake migration | stock refuses ("corrupted migrations"), proving the check discriminates |
+| `companions` | fork (new) + folder album creator + ImmichFrame | album creator run completes and never touches locked assets or albums; ImmichFrame serves images, never a locked one |
+
+```sh
+STOCK_OLD=ghcr.io/imagegenius/immich@sha256:<digest running today> \
+STOCK_NEW=ghcr.io/imagegenius/immich:4.0.1 \
+FORK_OLD=ghcr.io/invincibear/immich:v4.0.0-locked-albums.1 \
+FORK_NEW=ghcr.io/invincibear/immich:v4.0.1-locked-albums.1 \
+docker/locked-albums/upgrade-paths.sh
+```
+
+Pin `AUTOALBUMS_IMAGE` and `IMMICHFRAME_IMAGE` to the digests you run. `SCENARIOS="stock-to-fork companions"` runs a
+subset.
 
 ## Building the image
 
@@ -93,12 +123,12 @@ included) from a tag on this fork instead of upstream, using the same build inpu
 version. Container paths and environment are identical to `ghcr.io/imagegenius/immich`.
 
 ```sh
-git tag v4.0.0-locked-albums.1 && git push origin v4.0.0-locked-albums.1
-FORK_REF=v4.0.0-locked-albums.1 docker/locked-albums/build-image.sh
-docker push ghcr.io/invincibear/immich:v4.0.0-locked-albums.1
+git tag v4.0.1-locked-albums.1 && git push origin v4.0.1-locked-albums.1
+FORK_REF=v4.0.1-locked-albums.1 docker/locked-albums/build-image.sh
+docker push ghcr.io/invincibear/immich:v4.0.1-locked-albums.1
 ```
 
-The server still reports version 4.0.0, so clients pinned to the server API version keep working. The machine
+The server reports the upstream version (4.0.1), so clients pinned to the server API version keep working. The machine
 learning service is unchanged; keep any external ML container on the matching upstream version.
 
 ## Deploy and rollback (generic)

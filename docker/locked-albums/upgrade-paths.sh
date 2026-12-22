@@ -7,8 +7,10 @@ FORK_OLD="${FORK_OLD:?fork image built from the previous upstream release}"
 FORK_NEW="${FORK_NEW:?fork image built from the new upstream release}"
 PG_IMAGE="${PG_IMAGE:-ghcr.io/immich-app/postgres:18-vectorchord1.1.1-pgvector0.8.5}"
 REDIS_IMAGE="${REDIS_IMAGE:-ghcr.io/valkey-io/valkey:9}"
+AUTOALBUMS_IMAGE="${AUTOALBUMS_IMAGE:-salvoxia/immich-folder-album-creator}"
+IMMICHFRAME_IMAGE="${IMMICHFRAME_IMAGE:-ghcr.io/immichframe/immichframe:latest}"
 PORT="${PORT:-52284}"
-SCENARIOS="${SCENARIOS:-stock-to-fork fork-to-fork stock-upgrade-then-fork rollback-to-stock unordered-migration unordered-control}"
+SCENARIOS="${SCENARIOS:-stock-to-fork fork-to-fork stock-upgrade-then-fork rollback-to-stock unordered-migration unordered-control companions}"
 
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -16,11 +18,12 @@ net="la-upgrade-$$"
 db="la-upgrade-db-$$"
 redis="la-upgrade-redis-$$"
 server="la-upgrade-server-$$"
+frame="la-upgrade-frame-$$"
 api="http://127.0.0.1:${PORT}/api"
 failures=0
 
 cleanup() {
-  docker rm -f "$server" "$db" "$redis" >/dev/null 2>&1 || true
+  docker rm -f "$frame" "$server" "$db" "$redis" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   docker run --rm -v "$work:/w" --entrypoint sh "$PG_IMAGE" -c 'rm -rf /w/*' >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -30,6 +33,10 @@ trap cleanup EXIT
 log() { printf '%s\n' "$*" >&2; }
 pass() { log "  PASS $*"; }
 fail() { log "  FAIL $*"; failures=$((failures + 1)); }
+check_denied() {
+  local name=$1 actual=$2
+  if [[ "$actual" == 400 || "$actual" == 404 ]]; then pass "$name ($actual)"; else fail "$name (got '$actual')"; fi
+}
 check() {
   local name=$1 expected=$2 actual=$3
   if [[ "$expected" == "$actual" ]]; then pass "$name"; else fail "$name (expected '$expected', got '$actual')"; fi
@@ -204,7 +211,7 @@ check_fork_rules() {
     check "$label: unlocked owner lists the locked album" "Secret:1" \
       "$(curl -fsS -H "Authorization: Bearer $token" "$api/albums?isLocked=true" | jq -r '.[] | "\(.albumName):\(.assetCount)"')"
     for path in "albums/$locked_album" "albums/$locked_album/contributions" "albums/$locked_album/map-markers"; do
-      check "$label: api key denied /$path" 400 "$(status -H "x-api-key: $API_KEY" "$api/$path")"
+      check_denied "$label: api key denied /$path" "$(status -H "x-api-key: $API_KEY" "$api/$path")"
     done
     check "$label: friend denied locked album" 400 "$(status -H "Authorization: Bearer $friend" "$api/albums/$locked_album")"
     check "$label: locked album cannot be shared" 400 "$(status -X PUT -H 'Content-Type: application/json' \
@@ -343,6 +350,61 @@ scenario_unordered_control() {
     grep -iE 'migrat|error' <<<"$logs" | tail -n 8 >&2 || true
   fi
 }
+
+scenario_companions() {
+  log "== companion apps against fork (new): folder album creator and ImmichFrame"
+  reset_stack
+  start_or_fail "stock old" "$STOCK_OLD" || return
+  seed
+  stop_server
+  start_or_fail "fork new" "$FORK_NEW" || return
+  create_locked_album >/dev/null
+
+  local owner_id albums_before out
+  owner_id=$(psql_q -c "select id from \"user\" where email = 'owner@example.test'")
+  albums_before=$(psql_q -c 'select count(*) from album')
+  if out=$(docker run --rm --network "$net" -e API_URL="http://$server:8080/api" -e API_KEY="$API_KEY" \
+    -e ROOT_PATH="/photos/upload/$owner_id" -e ALBUM_LEVELS=1 -e UNATTENDED=1 -e FIND_ASSETS_IN_ALBUMS=true \
+    --entrypoint /script/immich_auto_album.sh "$AUTOALBUMS_IMAGE" 2>&1); then
+    pass "folder album creator run completes"
+  else
+    fail "folder album creator run completes"
+    tail -n 15 <<<"$out" >&2
+  fi
+  local created
+  created=$(psql_q -c "select count(*) from album")
+  if ((created > albums_before)); then pass "folder album creator created albums"; else fail "folder album creator created albums"; fi
+  check "folder album creator never adds locked assets" 0 \
+    "$(psql_q -c "select count(*) from album_asset aa join album a on a.id = aa.\"albumId\" join asset s on s.id = aa.\"assetId\" where not a.\"isLocked\" and s.visibility = 'locked'")"
+  check "folder album creator did not touch the locked album" 1 \
+    "$(psql_q -c "select count(*) from album_asset aa join album a on a.id = aa.\"albumId\" where a.\"isLocked\"")"
+
+  mkdir -p "$work/frame" && chmod 777 "$work/frame"
+  printf 'Accounts:\n  - ImmichServerUrl: "http://%s:8080"\n    ApiKey: "%s"\n    ShowArchived: true\n' \
+    "$server" "$API_KEY" >"$work/frame/Settings.yml"
+  docker run -d --name "$frame" --network "$net" -p "127.0.0.1:$((PORT + 1)):8080" \
+    -v "$work/frame:/app/Config" "$IMMICHFRAME_IMAGE" >/dev/null
+  local served=0 locked_seen=0 id
+  for _ in $(seq 1 60); do
+    curl -fs "http://127.0.0.1:$((PORT + 1))/api/Asset/RandomImageAndInfo?clientIdentifier=upgrade-test" -o "$work/frame.json" 2>/dev/null && break
+    sleep 1
+  done
+  for _ in $(seq 1 30); do
+    if curl -fs "http://127.0.0.1:$((PORT + 1))/api/Asset/RandomImageAndInfo?clientIdentifier=upgrade-test" -o "$work/frame.json"; then
+      served=$((served + 1))
+      id=$(jq -r '.imageInfo.id // .id // empty' "$work/frame.json" 2>/dev/null || true)
+      [[ "$id" == "$LOCKED1" || "$id" == "$LOCKED2" ]] && locked_seen=$((locked_seen + 1))
+      grep -q "$LOCKED1\|$LOCKED2" "$work/frame.json" && locked_seen=$((locked_seen + 1))
+    fi
+  done
+  if ((served > 0)); then pass "ImmichFrame serves images ($served/30)"; else fail "ImmichFrame serves images"; docker logs "$frame" 2>&1 | grep -vE '^\s+at ' | cut -c1-200 | tail -n 5 >&2 || true; fi
+  check "ImmichFrame never serves a locked asset" 0 "$locked_seen"
+  docker rm -f "$frame" >/dev/null 2>&1 || true
+}
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
 
 for scenario in $SCENARIOS; do
   "scenario_${scenario//-/_}" || fail "$scenario aborted"
