@@ -138,6 +138,7 @@ describe('locked albums', () => {
       for (const path of [
         `/albums/${lockedAlbumId}`,
         `/albums/${lockedAlbumId}/map-markers`,
+        `/albums/${lockedAlbumId}/contributions`,
         `/timeline/buckets?albumId=${lockedAlbumId}`,
         `/assets/${lockedAsset.id}`,
         `/assets/${lockedAsset.id}/thumbnail`,

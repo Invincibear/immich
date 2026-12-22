@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-FORK_REF="${FORK_REF:?set FORK_REF to a tag on the fork, e.g. v4.0.0-locked-albums.1}"
+FORK_REF="${FORK_REF:?set FORK_REF to a tag on the fork, e.g. v4.0.1-locked-albums.1}"
 FORK_REPO="${FORK_REPO:-https://github.com/Invincibear/immich}"
-UPSTREAM_VERSION="${UPSTREAM_VERSION:-v4.0.0}"
-IMAGEGENIUS_REF="${IMAGEGENIUS_REF:-0b65feee52f61f3c1499627a7df08b1f317c3f2c}"
+UPSTREAM_VERSION="${UPSTREAM_VERSION:-v4.0.1}"
+IMAGEGENIUS_REF="${IMAGEGENIUS_REF:-710affcc1f73908ba909a091bc2e7525ba664c23}"
 IMAGE="${IMAGE:-ghcr.io/invincibear/immich:${FORK_REF}}"
 
 workdir=$(mktemp -d)

@@ -257,6 +257,11 @@ describe('locked albums', () => {
       );
       await expect(sut.get(locked, lockedAlbum.id)).rejects.toBeInstanceOf(BadRequestException);
       await expect(sut.get(apiKey, lockedAlbum.id)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(sut.getContributions(unlocked, lockedAlbum.id)).resolves.toEqual([
+        expect.objectContaining({ assetCount: 1 }),
+      ]);
+      await expect(sut.getContributions(locked, lockedAlbum.id)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(sut.getContributions(apiKey, lockedAlbum.id)).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('should require the PIN to create a locked album', async () => {
